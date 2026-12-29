@@ -16,7 +16,7 @@ Unofficial open-source firmware patch for the **8BitDo Ultimate 2 Bluetooth 2.4G
 - **Square as an extra button in D-Input:** Steam does not show it, but remapping apps can use it, for example for screenshots. See [Using the Square Button](square-button.md).
 - **125 Hz Switch Pro mode** (stock: 83 Hz), the same as a wired Switch Pro Controller.
 - **Switch modes while connected**, with a button combo. The receiver remembers your choice. Stock has no way to choose a mode: it picks XInput or Switch Pro by itself.
-- **Wake the PC with the controller** (experimental, not tested on hardware yet): see [Waking the PC](#waking-the-pc).
+- **Wake the PC with the controller** (experimental): see [Waking the PC](#waking-the-pc).
 
 All of this works with a stock Ultimate 2 Bluetooth controller too.
 
@@ -36,13 +36,13 @@ Hold for **2 seconds** while connected over 2.4G:
 ## Waking the PC
 
 > [!WARNING]
-> Experimental. The code passes host tests, but has not been tried on a receiver yet.
+> Experimental. It woke a Windows 11 PC from sleep (S3) on a real receiver, but only one wake has been checked so far. Not tested yet: long sleep, unwanted wakes, and PCs with Modern Standby (S0).
 
 Turning the controller on wakes a sleeping PC. Turn the controller off **before** the PC goes to sleep, otherwise it does not work. It does not start a PC that is shut down.
 
 Windows has to allow it once. Turn the controller off, wait 15 seconds and open Terminal as administrator:
 
-1. `powercfg /devicequery wake_programmable` lists the devices that can wake the PC. Compare the list with the receiver plugged in and unplugged to find its name.
+1. `powercfg /devicequery wake_programmable` lists the devices that can wake the PC. Compare the list with the receiver plugged in and unplugged to find its name. It can be an odd one: on the tested PC Windows calls the idle receiver a HID barcode device.
 2. `powercfg /deviceenablewake "name"` allows it. `powercfg /devicequery wake_armed` should now list it.
 3. `powercfg /devicedisablewake "name"` turns it off again.
 
@@ -61,6 +61,16 @@ Downloads stock v1.03 from 8BitDo, checks it, and looks for your receiver. Nothi
 python3 tools/u2bt_flash.py --fetch --execute
 ```
 The receiver restarts into boot mode by itself, gets flashed and checked, and restarts again. To upgrade later, run the same command again.
+
+### Alternative: 8BitDo's Updater (Windows)
+
+Flashing also worked with the updater that 8BitDo ships next to its `.dat` files (`8BitDo Update v2.15`). Create the patched file first; this writes nothing to the receiver:
+
+```bash
+python3 tools/u2bt_flash.py --fetch -o backups/u2bt-dongle-patched.dat
+```
+
+Then click **USB Update** in the updater and select this file. Keep a `.dat` of your current firmware, so you can try to go back the same way (not tested yet).
 
 ### 3. Restore Stock Public v1.03
 ```bash
