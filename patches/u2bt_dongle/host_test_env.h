@@ -78,6 +78,29 @@ extern uint8_t  g_ep_dma_buf[8][64];
 #define USB_DEV_MAXP(dev, ep_off) ((void)(dev), g_ep_maxp[(ep_off) >> 2])
 #define USB_DMA_PTR(dma_buf) ((volatile uint8_t *)g_ep_dma_buf[(dma_buf)])
 
+/* wake.c */
+extern uint32_t g_link_state;
+extern uint8_t  g_usb_wake_byte;
+extern uint8_t  g_wake_wait, g_wake_timer, g_wake_good;
+extern uint16_t g_wake_frame, g_wake_polls;
+
+#define LINK_STATE  g_link_state
+#define USB_WAKE_BYTE(hdl) ((void)(hdl), g_usb_wake_byte)
+#define WAKE_WAIT   g_wake_wait
+#define WAKE_TIMER  g_wake_timer
+#define WAKE_GOOD   g_wake_good
+#define WAKE_FRAME  g_wake_frame
+#define WAKE_POLLS  g_wake_polls
+
+uint32_t wake_tick(void);
+void irq_lock(void);
+void irq_unlock(void);
+uint32_t usb_reg_read(uint32_t reg);
+void usb_reg_write(uint32_t reg, uint32_t val);
+uint32_t timeout_add(void (*cb)(void *), uint32_t ms);
+void orig_usb_switch(uint32_t mode, uint32_t force);
+void usb_switch_hook(uint32_t mode, uint32_t force);
+
 uint32_t read_icfg(void);
 uint32_t usb_read_txcsr(uint32_t ep);
 void usb_write_txcsr(uint32_t ep, uint32_t val);

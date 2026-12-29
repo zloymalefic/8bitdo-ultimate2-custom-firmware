@@ -62,7 +62,75 @@ static uint32_t g_tx_packets_sent;
 static uint8_t g_tx_stream[256];
 static uint32_t g_tx_stream_len;
 
+/* wake.c: simulated USB bus, power register and one-shot timer */
+uint32_t g_link_state;
+uint8_t  g_usb_wake_byte;
+uint8_t  g_wake_wait, g_wake_timer, g_wake_good;
+uint16_t g_wake_frame, g_wake_polls;
+static uint32_t g_power, g_frame, g_target_mode, g_switch_mode, g_switch_force;
+static int g_pc_asleep, g_pc_wakes_after_ms, g_awake_ms, g_signalled;
+static int g_resume_pulses, g_resume_ms, g_power_writes, g_irq_depth;
+static int g_switch_calls, g_timer_adds, g_timer_left, g_timer_fail;
+static void (*g_timer_cb)(void *);
+
+static void sim_tick(void) { /* 2 ms */
+    g_t0_tick_2ms = (g_t0_tick_2ms + 1u) % 500u;
+    if (g_power & 4u) g_resume_ms += 2;
+    if (g_pc_asleep && g_signalled && (g_pc_wakes_after_ms -= 2) <= 0) g_pc_asleep = 0;
+    if (!g_pc_asleep) {
+        g_frame = (g_frame + 2u) & 0x7ffu;
+        g_awake_ms += 2;
+    }
+}
+uint32_t wake_tick(void) { /* time passes while wake.c spins on Timer0 */
+    static uint32_t n;
+    uint32_t t = g_t0_tick_2ms;
+    if (++n % 8u == 0u) sim_tick();
+    return t;
+}
+void irq_lock(void)   { assert(g_irq_depth++ == 0); }
+void irq_unlock(void) { assert(--g_irq_depth == 0); }
+uint32_t usb_reg_read(uint32_t reg) {
+    assert(g_irq_depth == 1);
+    if (reg == 1u) return g_power | (g_pc_asleep && (g_power & 1u) ? 2u : 0u);
+    if (reg == 12u) return g_frame & 0xffu;
+    assert(reg == 13u);
+    return g_frame >> 8;
+}
+void usb_reg_write(uint32_t reg, uint32_t val) {
+    assert(g_irq_depth == 1 && reg == 1u);
+    g_power_writes++;
+    if ((val & 4u) && !(g_power & 4u)) {
+        assert(g_power & 1u); /* resume only works from the enabled suspend state */
+        g_resume_pulses++;
+        g_signalled = 1;
+    }
+    g_power = val;
+}
+uint32_t timeout_add(void (*cb)(void *), uint32_t ms) {
+    if (g_timer_fail) return 0u;
+    assert(!g_timer_cb);
+    g_timer_cb = cb;
+    g_timer_left = (int)ms;
+    g_timer_adds++;
+    return 1u;
+}
+void orig_usb_switch(uint32_t mode, uint32_t force) {
+    g_switch_calls++;
+    g_switch_mode = mode;
+    g_switch_force = force;
+}
+
 static void reset_env(void) {
+    g_link_state = 0;
+    g_usb_wake_byte = 0;
+    g_wake_wait = g_wake_timer = g_wake_good = 0;
+    g_wake_frame = g_wake_polls = 0;
+    g_power = g_frame = g_target_mode = g_switch_mode = g_switch_force = 0;
+    g_pc_asleep = g_pc_wakes_after_ms = g_awake_ms = g_signalled = 0;
+    g_resume_pulses = g_resume_ms = g_power_writes = g_irq_depth = 0;
+    g_switch_calls = g_timer_adds = g_timer_left = g_timer_fail = 0;
+    g_timer_cb = 0;
     g_usb_mode = 0;
     g_act_mode = 0;
     g_usb_ready = 0;
@@ -586,6 +654,123 @@ static void test_boot_mode_hook(void) {
     assert(g_usb_mode == 7u && g_sav_mode == 6u && g_act_mode == 0u && g_rad_mode == 1u);
 }
 
+/* Simulated USB bus for wake.c: frames advance 1 per ms while the PC is awake */
+static void wake_env(uint32_t mode) {
+    reset_env();
+    g_usb_mode = 7u;
+    g_link_state = 2u;
+    g_usb_wake_byte = 2u;
+    g_power = 0x40u;
+    g_pc_asleep = 1;
+    g_pc_wakes_after_ms = 2000;
+    g_target_mode = mode;
+}
+
+/* Runs posted ev 20 and the poll timer for up to ms; returns when the mode switch happens */
+static int run_wake(int ms) {
+    usb_switch_hook(g_target_mode, 0u);
+    for (int t = 0; t < ms && g_switch_calls == 0; t += 2) {
+        sim_tick();
+        if (g_timer_cb && (g_timer_left -= 2) <= 0) {
+            void (*cb)(void *) = g_timer_cb;
+            g_timer_cb = 0;
+            int before = g_post_key_calls;
+            cb(0);
+            if (g_post_key_calls > before) {
+                g_post_key_calls = before;
+                assert(g_post_key_log[before] == 20u);
+                usb_switch_hook(g_target_mode, 0u);
+            }
+        }
+    }
+    return g_switch_calls;
+}
+
+static void test_wake(void) {
+    const uint32_t modes[] = { 0u, 1u, 3u };
+
+    /* 1. PC asleep and wake allowed: one 10-12 ms resume, then the switch once the bus runs */
+    for (size_t i = 0; i < 3; ++i) {
+        for (uint32_t start = 0; start < 500u; start += 7u) { /* includes Timer0 wrap */
+            wake_env(modes[i]);
+            g_t0_tick_2ms = start;
+            assert(run_wake(20000) == 1);
+            assert(g_switch_mode == modes[i] && g_switch_force == 0u);
+            assert(g_resume_pulses == 1);
+            assert(g_resume_ms >= 10 && g_resume_ms <= 14);
+            assert(g_power == 0x40u);
+            assert(!g_pc_asleep && g_awake_ms >= 450 && g_awake_ms <= 700);
+            assert(g_wake_wait == 0u);
+        }
+    }
+
+    /* 2. PC awake: immediate switch, no resume, power register untouched */
+    wake_env(1u);
+    g_pc_asleep = 0;
+    usb_switch_hook(1u, 0u);
+    assert(g_switch_calls == 1 && g_resume_pulses == 0 && g_power_writes == 0 && !g_timer_cb);
+
+    /* 3. Asleep but not allowed, or not configured, or USB off: exactly like stock */
+    for (int c = 0; c < 4; ++c) {
+        wake_env(1u);
+        if (c == 0) g_usb_wake_byte = 0u;
+        if (c == 1) g_usb_state_byte = 3u;
+        if (c == 2) g_usb_con0_reg = 0u;
+        if (c == 3) g_usb_hdl_ptr = 0u;
+        uint32_t t = g_t0_tick_2ms;
+        usb_switch_hook(1u, 0u);
+        assert(g_switch_calls == 1 && g_power_writes == 0 && !g_timer_cb && g_t0_tick_2ms == t);
+    }
+
+    /* 4. Disconnect and switches from a gamepad mode are passed on unchanged */
+    wake_env(7u);
+    usb_switch_hook(7u, 0u);
+    assert(g_switch_calls == 1 && g_switch_mode == 7u && g_power_writes == 0);
+    wake_env(1u);
+    g_usb_mode = 3u;
+    usb_switch_hook(1u, 0u);
+    assert(g_switch_calls == 1 && g_power_writes == 0);
+
+    /* 5. PC never answers: switches like stock after about 15 s */
+    wake_env(1u);
+    g_pc_wakes_after_ms = 1 << 30;
+    assert(run_wake(14000) == 0);
+    wake_env(1u);
+    g_pc_wakes_after_ms = 1 << 30;
+    assert(run_wake(17000) == 1 && g_resume_pulses == 1 && g_power == 0x40u);
+
+    /* 6. Controller off while waiting: cancelled, the pending timer posts nothing */
+    wake_env(1u);
+    assert(run_wake(20) == 0 && g_wake_wait == 1u && g_timer_cb);
+    g_link_state = 3u;
+    usb_switch_hook(7u, 0u);
+    assert(g_wake_wait == 0u && g_switch_calls == 1 && g_switch_mode == 7u);
+    g_timer_cb(0);
+    assert(g_post_key_calls == 0 && g_wake_timer == 0u);
+
+    /* 7. Second connect event while waiting does not start a second timer or resume */
+    wake_env(1u);
+    usb_switch_hook(1u, 0u);
+    usb_switch_hook(1u, 0u);
+    assert(g_timer_adds == 1 && g_resume_pulses == 1 && g_switch_calls == 0);
+
+    /* 8. No timer available: falls back to an immediate switch */
+    wake_env(1u);
+    g_timer_fail = 1;
+    usb_switch_hook(1u, 0u);
+    assert(g_switch_calls == 1 && g_wake_wait == 0u && g_wake_timer == 0u);
+
+    /* 9. No reports are sent to the PC while the switch is postponed */
+    uint8_t buf[64] = {0};
+    wake_env(1u);
+    usb_switch_hook(1u, 0u);
+    dinput_send_hook(0u, buf, 64u);
+    assert(g_usb_send_calls == 0);
+    g_wake_wait = 0u;
+    dinput_send_hook(0u, buf, 64u);
+    assert(g_usb_send_calls == 1 && g_usb_send_last_len == 64u);
+}
+
 int main(void) {
     test_dinput_pack_and_send();
     test_hotkey_hook();
@@ -593,6 +778,7 @@ int main(void) {
     test_link_event_hook();
     test_boot_mode_hook();
     test_usb_tx_fix();
+    test_wake();
     puts("PASS: all U2BT dongle C host tests passed.");
     return 0;
 }

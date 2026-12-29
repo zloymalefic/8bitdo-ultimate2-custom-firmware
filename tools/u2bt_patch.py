@@ -39,6 +39,8 @@ ADDR_DINPUT_RDESC = 0x1E11BCB
 ADDR_CAVE_DINPUT = 0x1E32000
 ADDR_CAVE_TX_FIX = 0x1E32400
 ADDR_TX_FIX_RAM_INIT = 0x1E32FA0  # Boot-zeroed flash backing for EP_BUSY_MASK @ RAM 0x4c04
+PATCH_RAM_INIT_LEN = 0x10  # EP_BUSY_MASK plus the wake state @ RAM 0x4c08..0x4c0f
+ADDR_CAVE_WAKE = 0x1E32700
 
 DEFAULT_DINPUT_PID = 0x6012
 STOCK_DINPUT_PID = 0x6011
@@ -66,6 +68,7 @@ PATCH_SECTIONS: list[tuple[str, int, int, int, str | None]] = [
     (".hook_usb_tx", 0x1E02384, 4, 4, "7c04c4ff"),
     (".hook_pack", 0x1E06AE6, 4, 4, "bfeaacf6"),
     (".hook_send", 0x1E06AF0, 4, 4, "bfeaa9dc"),
+    (".hook_usb_switch", 0x1E06EB2, 4, 4, "bfea07cc"),
     (".hook_link_ev", 0x1E0A3EC, 4, 4, "bfeabdb1"),
     (".hook_hk_a1", 0x1E0A652, 4, 4, "bfea8ab0"),
     (".hook_hk_a2", 0x1E0A794, 4, 4, "bfeae9af"),
@@ -75,12 +78,13 @@ PATCH_SECTIONS: list[tuple[str, int, int, int, str | None]] = [
     (".rdesc", ADDR_DINPUT_RDESC, 145, 145, None),
     (".cave_dinput", ADDR_CAVE_DINPUT, 1, 0x400, None),
     (".cave_tx_fix", ADDR_CAVE_TX_FIX, 1, 0x300, None),
+    (".cave_wake", ADDR_CAVE_WAKE, 1, 0x400, None),
 ]
 PATCH_SECTION_MAP: dict[str, tuple[int, int, int, str | None]] = {
     name: (addr, min_len, max_len, stock_hex)
     for name, addr, min_len, max_len, stock_hex in PATCH_SECTIONS
 }
-CAVE_SECTIONS = {".cave_dinput", ".cave_tx_fix"}
+CAVE_SECTIONS = {".cave_dinput", ".cave_tx_fix", ".cave_wake"}
 
 
 def sha256(data: bytes) -> str:
@@ -273,8 +277,8 @@ def apply_patch_file(
     patch_pid_and_name(app, pid=default_pid, product_name=default_name)
 
     ram_init_off = app_off(ADDR_TX_FIX_RAM_INIT)
-    if any(b != 0 for b in app[ram_init_off : ram_init_off + 4]):
-        raise ValueError(f"EP_BUSY_MASK flash backing at {ADDR_TX_FIX_RAM_INIT:#x} is not zero")
+    if any(b != 0 for b in app[ram_init_off : ram_init_off + PATCH_RAM_INIT_LEN]):
+        raise ValueError(f"patch RAM flash backing at {ADDR_TX_FIX_RAM_INIT:#x} is not zero")
 
     seen: set[str] = set()
     placed: list[tuple[int, int, str]] = []

@@ -32,6 +32,8 @@
 #define HK_COUNT   (*(volatile uint32_t *)(BASE + 0x518u))
 #define RMB_TICKS  (*(volatile uint32_t *)(BASE + 0x51cu))
 
+#define WAKE_WAIT  (*(volatile uint8_t  *)0x4c08u) /* wake.c: mode switch postponed */
+
 #define T0_TICK_2MS (*(volatile uint32_t *)0x6568u) /* Priority-6 Timer0 tick (0..499) */
 
 typedef void (*orig_pack_fn)(uint32_t btn, uint32_t sticks, uint32_t trig, uint8_t *dst);
@@ -125,6 +127,9 @@ void dinput_pack_hook(uint32_t btn, uint32_t sticks, uint32_t trig, uint8_t *dst
 
 SEC_SEND
 void dinput_send_hook(uint32_t usb_id, uint8_t *buf, uint32_t len) {
+    if (WAKE_WAIT != 0u) {
+        return; /* still idle, the PC is waking up */
+    }
     if (USB_MODE == 1u) {
         len = 34u;
     }

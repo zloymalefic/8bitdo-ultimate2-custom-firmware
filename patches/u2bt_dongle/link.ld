@@ -3,6 +3,7 @@ SECTIONS {
     .hook_usb_tx     0x1e02384 : { *(.hook_usb_tx) }
     .hook_pack       0x1e06ae6 : { *(.hook_pack) }
     .hook_send       0x1e06af0 : { *(.hook_send) }
+    .hook_usb_switch 0x1e06eb2 : { *(.hook_usb_switch) }
     .hook_link_ev    0x1e0a3ec : { *(.hook_link_ev) }
     .hook_hk_a1      0x1e0a652 : { *(.hook_hk_a1) }
     .hook_hk_a2      0x1e0a794 : { *(.hook_hk_a2) }
@@ -24,6 +25,10 @@ SECTIONS {
 
     .cave_tx_fix 0x1e32400 : {
         *usb_tx_fix.o(.text .text.* .rodata*)
+    }
+
+    .cave_wake 0x1e32700 : {
+        *wake.o(.text .text.* .rodata*)
     }
 
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }

@@ -24,5 +24,8 @@
 .section .hook_link_ev, "ax"
     call link_event_hook
 
+.section .hook_usb_switch, "ax"
+    call usb_switch_hook
+
 .section .hook_boot_mode, "ax"
     call boot_mode_hook

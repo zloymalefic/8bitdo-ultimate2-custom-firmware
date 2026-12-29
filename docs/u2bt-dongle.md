@@ -16,6 +16,7 @@ Unofficial open-source firmware patch for the **8BitDo Ultimate 2 Bluetooth 2.4G
 - **Square as an extra button in D-Input:** Steam does not show it, but remapping apps can use it, for example for screenshots. See [Using the Square Button](square-button.md).
 - **125 Hz Switch Pro mode** (stock: 83 Hz), the same as a wired Switch Pro Controller.
 - **Switch modes while connected**, with a button combo. The receiver remembers your choice. Stock has no way to choose a mode: it picks XInput or Switch Pro by itself.
+- **Wake the PC with the controller** (experimental, not tested on hardware yet): see [Waking the PC](#waking-the-pc).
 
 All of this works with a stock Ultimate 2 Bluetooth controller too.
 
@@ -31,6 +32,19 @@ Hold for **2 seconds** while connected over 2.4G:
 | `SELECT + START` | **Default** (automatic XInput / Switch, as in stock) |
 
 > **Why not `Home` + button, as over Bluetooth?** Over 2.4G, the receiver decides the mode, not the controller. It only sees your buttons once the controller is connected. This also means you can switch without turning the controller off.
+
+## Waking the PC
+
+> [!WARNING]
+> Experimental. The code passes host tests, but has not been tried on a receiver yet.
+
+Turning the controller on wakes a sleeping PC. Turn the controller off **before** the PC goes to sleep, otherwise it does not work. It does not start a PC that is shut down.
+
+Windows has to allow it once. Turn the controller off, wait 15 seconds and open Terminal as administrator:
+
+1. `powercfg /devicequery wake_programmable` lists the devices that can wake the PC. Compare the list with the receiver plugged in and unplugged to find its name.
+2. `powercfg /deviceenablewake "name"` allows it. `powercfg /devicequery wake_armed` should now list it.
+3. `powercfg /devicedisablewake "name"` turns it off again.
 
 ## Flashing Instructions
 
@@ -67,6 +81,7 @@ python3 tools/u2bt_flash.py --fetch --restore --execute
 - **Hardware & flash safety:** JieLi BR22-family SoC (`pi32v2`, firmware type `98`, `JL-BR22`/`br22xx` SDK strings). Only the application region (`>= 0x4000`) is written; `uboot.boot` and `isd_config.ini` are untouched, and JLFS/BANKCB/app CRCs plus the first-4K CRC are verified before rebooting. [`dist/u2bt-dongle-v1.03-dinput-gyro.patch.json`](../dist/u2bt-dongle-v1.03-dinput-gyro.patch.json) contains our compiled `pi32v2` sections and HID descriptor.
 - **D-Input 34-byte report & rumble:** Replaces stock v1.03's unused 145-byte D-Input HID descriptor with a 136-byte Ultimate 2 descriptor preserving stock `0x02`/`0x81` vendor report IDs (`Report ID 0x01`, 34 bytes: hat, sticks, analog/hair-trigger snapped triggers, 24 buttons, battery, 12-byte 6-axis IMU via the shared [`patches/u2bt_common/dinput_34b.h`](../patches/u2bt_common/dinput_34b.h) packer). Automatically sends `[a1 a5 dd 00]` to start IMU streaming and forwards `Report ID 0x05` rumble with keep-alive refresh.
 - **125 Hz Switch Pro fix:** Lowers `sys_hi_timer` Switch Pro report interval (`0x1e008b4`) from `12 ms` (83.33 Hz, alternating 8/16 ms) to `8 ms` (125.00 Hz) and lowers `EP 1 IN` `bInterval` (`0x1e11496`) from `8` → `4` (4 ms USB polling) to eliminate USB SOF drift slips.
+- **Remote wakeup ([`wake.c`](../patches/u2bt_dongle/wake.c)):** The idle configuration descriptor (`0x1e11063`) declares remote wakeup. Stock never checks for USB suspend or signals resume, and re-enumerates as soon as a controller connects, which drops the host's permission. The mode switch call (`0x1e06eb2`) is hooked: if the host set the remote wakeup feature and the USB frame number stands still, the receiver signals resume for 10-12 ms and postpones the switch until the bus has run for 0.5 s (at most 15 s). In all other cases the switch happens at once, as in stock.
 - **USB interrupt-IN deadlock fix (`usb_g_intr_write` @ `0x1e02384`):** Stock v1.03 calls `usb_g_intr_write()` from Priority-3 `sys_hi_timer` (IRQ 5) using a Priority-1 `jiffies` timeout while blocking Priority-3 USB ISR (IRQ 9), and never clears `usb_configured` on re-enumeration. Stock does not expose this because it cannot switch modes while connected. With runtime mode switching active, switching modes (especially XInput → Switch) could hang until a ~4 s watchdog reset or fail `SET_CONFIGURATION #1` (`-110`). The replacement gates IN writes on `USB_CON0` bit 2 and `USB_STATE_CONFIGURED` (`4`), and replaces the Priority-1 timeout with Priority-6 Timer0 (`2 ms`) plus per-endpoint non-blocking backoff that recovers as soon as the host polls.
 
 </details>
@@ -81,6 +96,7 @@ Requires the JieLi `pi32v2` LLVM toolchain (install to `~/.local/opt/pi32v2` fro
 cc -std=gnu99 -Wall -Wextra -Werror -DHOST_TEST \
     patches/u2bt_dongle/dinput_gyro.c \
     patches/u2bt_dongle/usb_tx_fix.c \
+    patches/u2bt_dongle/wake.c \
     patches/u2bt_dongle/test_u2bt_dongle.c -o /tmp/test_u2bt_dongle
 /tmp/test_u2bt_dongle
 python3 patches/u2bt_dongle/test_u2bt_tools.py

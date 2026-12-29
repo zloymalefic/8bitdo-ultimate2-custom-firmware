@@ -26,12 +26,14 @@ ELF_SECTIONS = [
     ".hook_usb_tx",
     ".hook_pack",
     ".hook_send",
+    ".hook_usb_switch",
     ".hook_link_ev",
     ".hook_hk_a1",
     ".hook_hk_a2",
     ".hook_boot_mode",
     ".cave_dinput",
     ".cave_tx_fix",
+    ".cave_wake",
 ]
 
 
@@ -117,7 +119,7 @@ def main() -> int:
 
     BUILD.mkdir(parents=True, exist_ok=True)
     objs: list[str] = []
-    for src in ("dinput_gyro.c", "usb_tx_fix.c"):
+    for src in ("dinput_gyro.c", "usb_tx_fix.c", "wake.c"):
         obj = BUILD / (Path(src).stem + ".o")
         run([
             clang, "-target", "pi32v2", "-Os", "-Wall", "-Wextra", "-Werror",
@@ -154,8 +156,8 @@ def main() -> int:
     up.patch_pid_and_name(app, pid=args.pid, product_name=args.name)
 
     ram_init_off = up.app_off(up.ADDR_TX_FIX_RAM_INIT)
-    if any(b != 0 for b in app[ram_init_off : ram_init_off + 4]):
-        raise RuntimeError(f"EP_BUSY_MASK flash backing at {up.ADDR_TX_FIX_RAM_INIT:#x} is not zero")
+    if any(b != 0 for b in app[ram_init_off : ram_init_off + up.PATCH_RAM_INIT_LEN]):
+        raise RuntimeError(f"patch RAM flash backing at {up.ADDR_TX_FIX_RAM_INIT:#x} is not zero")
 
     section_blobs: dict[str, bytes] = {
         ".rdesc_len": bytes([0x60, 0x28]),  # r0 = 0x88 (136 B)
