@@ -666,9 +666,8 @@ static void wake_env(uint32_t mode) {
     g_target_mode = mode;
 }
 
-/* Runs posted ev 20 and the poll timer for up to ms; returns when the mode switch happens */
-static int run_wake(int ms) {
-    usb_switch_hook(g_target_mode, 0u);
+/* Runs the poll timer and the events it posts for up to ms, or until a mode switch */
+static int run_events(int ms) {
     for (int t = 0; t < ms && g_switch_calls == 0; t += 2) {
         sim_tick();
         if (g_timer_cb && (g_timer_left -= 2) <= 0) {
@@ -678,12 +677,38 @@ static int run_wake(int ms) {
             cb(0);
             if (g_post_key_calls > before) {
                 g_post_key_calls = before;
-                assert(g_post_key_log[before] == 20u);
-                usb_switch_hook(g_target_mode, 0u);
+                uint32_t ev = g_post_key_log[before];
+                assert(ev == 20u || ev == 21u);
+                usb_switch_hook(ev == 20u ? g_target_mode : 7u, 0u);
             }
         }
     }
     return g_switch_calls;
+}
+static int run_wake(int ms) {
+    usb_switch_hook(g_target_mode, 0u);
+    return run_events(ms);
+}
+
+/* The controller was on when the PC fell asleep and turns off while it sleeps */
+static void sleep_env(uint32_t mode) {
+    wake_env(mode);
+    g_usb_mode = g_sav_mode = mode;
+    g_link_state = 3u;
+    link_event_hook(21u);
+    assert(g_post_key_calls == 1 && g_post_key_log[0] == 21u);
+    g_post_key_calls = 0;
+    usb_switch_hook(7u, 0u);
+    assert(g_wake_wait == 2u && g_switch_calls == 0 && g_resume_pulses == 0);
+}
+/* It turns on again: stock reports ev 15, which must lead to ev 20 */
+static void controller_back(void) {
+    g_link_state = 2u;
+    link_event_hook(15u);
+    assert(g_post_key_calls == 2 && g_post_key_log[0] == 20u && g_post_key_log[1] == 15u);
+    g_post_key_calls = 0;
+    g_target_mode = g_rad_mode;
+    usb_switch_hook(g_rad_mode, 0u);
 }
 
 static void test_wake(void) {
@@ -710,10 +735,9 @@ static void test_wake(void) {
     usb_switch_hook(1u, 0u);
     assert(g_switch_calls == 1 && g_resume_pulses == 0 && g_power_writes == 0 && !g_timer_cb);
 
-    /* 3. Asleep but not allowed, or not configured, or USB off: exactly like stock */
-    for (int c = 0; c < 4; ++c) {
+    /* 3. Not configured, or USB off: exactly like stock */
+    for (int c = 1; c < 4; ++c) {
         wake_env(1u);
-        if (c == 0) g_usb_wake_byte = 0u;
         if (c == 1) g_usb_state_byte = 3u;
         if (c == 2) g_usb_con0_reg = 0u;
         if (c == 3) g_usb_hdl_ptr = 0u;
@@ -722,22 +746,26 @@ static void test_wake(void) {
         assert(g_switch_calls == 1 && g_power_writes == 0 && !g_timer_cb && g_t0_tick_2ms == t);
     }
 
-    /* 4. Disconnect and switches from a gamepad mode are passed on unchanged */
+    /* 4. Disconnect and switches from a gamepad mode are passed on unchanged while the PC is awake */
     wake_env(7u);
     usb_switch_hook(7u, 0u);
     assert(g_switch_calls == 1 && g_switch_mode == 7u && g_power_writes == 0);
     wake_env(1u);
+    g_pc_asleep = 0;
     g_usb_mode = 3u;
     usb_switch_hook(1u, 0u);
     assert(g_switch_calls == 1 && g_power_writes == 0);
 
-    /* 5. PC never answers: switches like stock after about 15 s */
+    /* 5. Bus suspended without permission (also Windows saving power while awake): like stock */
+    wake_env(1u);
+    g_usb_wake_byte = 0u;
+    usb_switch_hook(1u, 0u);
+    assert(g_switch_calls == 1 && g_switch_force == 0u && g_power_writes == 0 && !g_timer_cb);
+    /* The PC does not answer: switch after about 15 s */
     wake_env(1u);
     g_pc_wakes_after_ms = 1 << 30;
-    assert(run_wake(14000) == 0);
-    wake_env(1u);
-    g_pc_wakes_after_ms = 1 << 30;
-    assert(run_wake(17000) == 1 && g_resume_pulses == 1 && g_power == 0x40u);
+    assert(run_wake(14000) == 0 && run_events(3000) == 1);
+    assert(g_resume_pulses == 1 && g_power == 0x40u && g_wake_wait == 0u);
 
     /* 6. Controller off while waiting: cancelled, the pending timer posts nothing */
     wake_env(1u);
@@ -769,6 +797,59 @@ static void test_wake(void) {
     g_wake_wait = 0u;
     dinput_send_hook(0u, buf, 64u);
     assert(g_usb_send_calls == 1 && g_usb_send_last_len == 64u);
+
+    for (size_t i = 0; i < 3; ++i) {
+        uint32_t m = modes[i];
+
+        /* 10. PC slept with the controller on. Off, a long pause, on: wakes, then a full start */
+        sleep_env(m);
+        assert(run_events(1300000) == 0 && g_resume_pulses == 0);
+        controller_back();
+        assert(g_resume_pulses == 1 && g_resume_ms >= 10 && g_resume_ms <= 14 && g_power == 0x40u);
+        assert(g_wake_wait == 1u && g_switch_calls == 0);
+        g_usb_ready = 1u; /* still set from before the sleep: must not end D-Input start-up early */
+        dinput_pack_hook(0u, 0u, 0u, buf);
+        assert(g_rad_mode == m);
+        g_usb_send_calls = 0;
+        dinput_send_hook(0u, buf, 64u);
+        assert(g_usb_send_calls == 0);
+        assert(run_events(10000) == 1 && !g_pc_asleep && g_awake_ms >= 450 && g_awake_ms <= 700);
+        assert(g_switch_mode == m && g_switch_force == 1u && g_wake_wait == 0u && g_resume_pulses == 1);
+
+        /* 11. Without permission: idle at once, like stock */
+        wake_env(m);
+        g_usb_mode = m;
+        g_usb_wake_byte = 0u;
+        g_link_state = 3u;
+        usb_switch_hook(7u, 0u);
+        assert(g_switch_calls == 1 && g_switch_mode == 7u && g_power_writes == 0 && !g_timer_cb);
+
+        /* 12. Something else wakes the PC while the controller is off: now it goes idle */
+        sleep_env(m);
+        assert(run_events(5000) == 0);
+        g_pc_asleep = 0;
+        assert(run_events(1000) == 1 && g_switch_mode == 7u && g_switch_force == 0u);
+        assert(g_wake_wait == 0u && g_awake_ms >= 450);
+
+        /* 13. On and off again before the PC wakes up: waits again, then idle */
+        sleep_env(m);
+        g_pc_wakes_after_ms = 1 << 30;
+        controller_back();
+        assert(run_events(1000) == 0);
+        g_link_state = 3u;
+        usb_switch_hook(7u, 0u);
+        assert(g_wake_wait == 2u && run_events(60000) == 0 && g_resume_pulses == 1);
+        g_pc_asleep = 0;
+        assert(run_events(1000) == 1 && g_switch_mode == 7u);
+
+        /* 14. PC awake: the controller turns off, idle at once */
+        wake_env(m);
+        g_pc_asleep = 0;
+        g_usb_mode = m;
+        g_link_state = 3u;
+        usb_switch_hook(7u, 0u);
+        assert(g_switch_calls == 1 && g_switch_mode == 7u && g_power_writes == 0 && !g_timer_cb);
+    }
 }
 
 int main(void) {

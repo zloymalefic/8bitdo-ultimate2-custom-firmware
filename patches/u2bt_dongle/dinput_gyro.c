@@ -86,7 +86,7 @@ void dinput_pack_hook(uint32_t btn, uint32_t sticks, uint32_t trig, uint8_t *dst
         return;
     }
 
-    if (USB_READY != 0u && ACT_MODE == 1u && RAD_MODE == 1u) {
+    if (USB_READY != 0u && ACT_MODE == 1u && RAD_MODE == 1u && WAKE_WAIT == 0u) {
         RAD_MODE = 0u;
         TX_FLAGS |= 0x04u;
         post_key(0x0fu);
@@ -195,7 +195,8 @@ void dinput_out_hook(uint8_t *payload, uint32_t len) {
  *  - on connect (ev 15) with SAV_MODE != 6 and USB_MODE != SAV_MODE (e.g. cold
  *    boot or after idle 2dc8:3109, USB_MODE == 7): stock skips post_key(20)
  *    whenever SAV_MODE != 6, so re-arm ACT_MODE/RAD_MODE/MODE_ACT and post_key(20)
- *    here to switch USB straight into the persisted mode. */
+ *    here to switch USB straight into the persisted mode. Also when the controller comes
+ *    back while the PC sleeps and wake.c has kept USB in that mode. */
 SEC_LINK
 void link_event_hook(uint32_t ev) {
     if (ev == 19u || ev == 21u) {
@@ -209,7 +210,7 @@ void link_event_hook(uint32_t ev) {
             post_key(21u);
             return;
         }
-    } else if (ev == 15u && SAV_MODE != 6u && USB_MODE != SAV_MODE) {
+    } else if (ev == 15u && SAV_MODE != 6u && (USB_MODE != SAV_MODE || WAKE_WAIT != 0u)) {
         uint32_t mode = SAV_MODE;
         ACT_MODE = mode;
         /* ev 20 (0x1e06e9e) re-enumerates USB to RAD_MODE; for D-Input (1),
