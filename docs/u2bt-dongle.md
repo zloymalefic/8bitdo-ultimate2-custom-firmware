@@ -36,15 +36,36 @@ Hold for **2 seconds** while connected over 2.4G:
 ## Waking the PC
 
 > [!WARNING]
-> Experimental. It woke a Windows 11 PC from sleep (S3) on a real receiver, but only one wake has been checked so far. Not tested yet: long sleep, unwanted wakes, and PCs with Modern Standby (S0).
+> Experimental. Tested on one Windows 11 PC with S3 sleep: it woke once in D-Input and once in Switch mode, and the controller worked afterwards. Not tested yet: XInput after sleep, long sleep, unwanted wakes, and PCs with Modern Standby (S0).
 
-Turning the controller on wakes a sleeping PC. Turn the controller off **before** the PC goes to sleep, otherwise it does not work. It does not start a PC that is shut down.
+Turning the controller on wakes a sleeping PC. You can put the PC to sleep with the controller on: turn the controller off afterwards, or let it turn itself off, and turn it on again to wake the PC. Wait a few seconds after the PC wakes up, until the controller reconnects. It does not start a PC that is shut down.
 
-Windows has to allow it once. Turn the controller off, wait 15 seconds and open Terminal as administrator:
+In **XInput** mode, turn the controller off **before** the PC goes to sleep. The receiver does not ask for permission to wake the PC in that mode.
 
-1. `powercfg /devicequery wake_programmable` lists the devices that can wake the PC. Compare the list with the receiver plugged in and unplugged to find its name. It can be an odd one: on the tested PC Windows calls the idle receiver a HID barcode device.
-2. `powercfg /deviceenablewake "name"` allows it. `powercfg /devicequery wake_armed` should now list it.
-3. `powercfg /devicedisablewake "name"` turns it off again.
+### Allow It in Windows
+
+By default, Windows lets keyboards and mice wake the PC, but not controllers. You have to allow it once for each mode you use, and once for the receiver with the controller off. Windows remembers it.
+
+1. Connect the controller in the mode you want to allow.
+2. Open **Device Manager** and expand **Human Interface Devices**.
+3. Open **HID-compliant game controller**. If there are several, look for `VID_2DC8&PID_6012` (D-Input) or `VID_057E&PID_2009` (Switch) under **Details → Hardware Ids**.
+4. On the **Power Management** tab, tick **Allow this device to wake the computer**.
+5. Turn the controller off, wait 15 seconds and do the same for the device with `VID_2DC8&PID_3109`. Its name can be an odd one: on the tested PC Windows calls it a HID barcode device.
+
+To turn it off again, clear the same box.
+
+<details>
+<summary>The same in Terminal</summary>
+
+Open Terminal as administrator. This allows it for the mode the receiver is in right now:
+
+```powershell
+Get-CimInstance -Namespace root/wmi -ClassName MSPower_DeviceWakeEnable | Where-Object InstanceName -match 'VID_2DC8&PID_(6012|3109)|VID_057E&PID_2009' | Set-CimInstance -Property @{Enable=$true}
+```
+
+`powercfg /devicequery wake_armed` lists the devices that can wake the PC.
+
+</details>
 
 ## Flashing Instructions
 
@@ -91,7 +112,7 @@ python3 tools/u2bt_flash.py --fetch --restore --execute
 - **Hardware & flash safety:** JieLi BR22-family SoC (`pi32v2`, firmware type `98`, `JL-BR22`/`br22xx` SDK strings). Only the application region (`>= 0x4000`) is written; `uboot.boot` and `isd_config.ini` are untouched, and JLFS/BANKCB/app CRCs plus the first-4K CRC are verified before rebooting. [`dist/u2bt-dongle-v1.03-dinput-gyro.patch.json`](../dist/u2bt-dongle-v1.03-dinput-gyro.patch.json) contains our compiled `pi32v2` sections and HID descriptor.
 - **D-Input 34-byte report & rumble:** Replaces stock v1.03's unused 145-byte D-Input HID descriptor with a 136-byte Ultimate 2 descriptor preserving stock `0x02`/`0x81` vendor report IDs (`Report ID 0x01`, 34 bytes: hat, sticks, analog/hair-trigger snapped triggers, 24 buttons, battery, 12-byte 6-axis IMU via the shared [`patches/u2bt_common/dinput_34b.h`](../patches/u2bt_common/dinput_34b.h) packer). Automatically sends `[a1 a5 dd 00]` to start IMU streaming and forwards `Report ID 0x05` rumble with keep-alive refresh.
 - **125 Hz Switch Pro fix:** Lowers `sys_hi_timer` Switch Pro report interval (`0x1e008b4`) from `12 ms` (83.33 Hz, alternating 8/16 ms) to `8 ms` (125.00 Hz) and lowers `EP 1 IN` `bInterval` (`0x1e11496`) from `8` → `4` (4 ms USB polling) to eliminate USB SOF drift slips.
-- **Remote wakeup ([`wake.c`](../patches/u2bt_dongle/wake.c)):** The idle configuration descriptor (`0x1e11063`) declares remote wakeup. Stock never checks for USB suspend or signals resume, and re-enumerates as soon as a controller connects, which drops the host's permission. The mode switch call (`0x1e06eb2`) is hooked: if the host set the remote wakeup feature and the USB frame number stands still, the receiver signals resume for 10-12 ms and postpones the switch until the bus has run for 0.5 s (at most 15 s). In all other cases the switch happens at once, as in stock.
+- **Remote wakeup ([`wake.c`](../patches/u2bt_dongle/wake.c)):** The idle (`0x1e11063`) and D-Input (`0x1e1106c`) configuration descriptors declare remote wakeup; the Switch one already does in stock, and the XInput one is unchanged. Stock never checks for USB suspend or signals resume, and re-enumerates whenever the controller connects or disconnects, which drops the host's permission. The mode switch call (`0x1e06eb2`) is hooked. If the host set the remote wakeup feature and the USB frame number stands still, the switch is postponed until the bus has run for 0.5 s (at most 15 s once the controller is on). When the controller connects, the receiver first signals resume for 10-12 ms, and it re-enumerates afterwards even if the mode did not change. Without that permission the switch happens at once, as in stock. This also covers Windows suspending an idle receiver while the PC is awake.
 - **USB interrupt-IN deadlock fix (`usb_g_intr_write` @ `0x1e02384`):** Stock v1.03 calls `usb_g_intr_write()` from Priority-3 `sys_hi_timer` (IRQ 5) using a Priority-1 `jiffies` timeout while blocking Priority-3 USB ISR (IRQ 9), and never clears `usb_configured` on re-enumeration. Stock does not expose this because it cannot switch modes while connected. With runtime mode switching active, switching modes (especially XInput → Switch) could hang until a ~4 s watchdog reset or fail `SET_CONFIGURATION #1` (`-110`). The replacement gates IN writes on `USB_CON0` bit 2 and `USB_STATE_CONFIGURED` (`4`), and replaces the Priority-1 timeout with Priority-6 Timer0 (`2 ms`) plus per-endpoint non-blocking backoff that recovers as soon as the host polls.
 
 </details>
