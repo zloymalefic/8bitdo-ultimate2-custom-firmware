@@ -586,6 +586,43 @@ static void test_boot_mode_hook(void) {
     assert(g_usb_mode == 7u && g_sav_mode == 6u && g_act_mode == 0u && g_rad_mode == 1u);
 }
 
+static void test_switch_reply_hook(void) {
+    uint8_t reply[64], want[64];
+    const uint8_t last_ids[] = { 0x30u, 0x21u, 0x81u, 0x3fu, 0x00u };
+
+    for (size_t n = 0; n < sizeof(last_ids); ++n) {
+        reset_env();
+        g_usb_dev_table[0] = 1;
+        for (uint32_t i = 0; i < 64; ++i) {
+            g_ep_dma_buf[1][i] = (uint8_t)(0x80u + i);
+            reply[i] = want[i] = (uint8_t)i;
+        }
+        g_ep_dma_buf[1][0] = last_ids[n];
+        reply[0] = want[0] = 0x21u;
+        /* Only battery, buttons and sticks; timer, ack and reply data stay */
+        if (last_ids[n] == 0x30u || last_ids[n] == 0x21u)
+            for (uint32_t i = 2; i <= 11; ++i)
+                want[i] = g_ep_dma_buf[1][i];
+        switch_reply_hook(0u, reply, 64u);
+        assert(g_usb_send_calls == 1 && g_usb_send_last_len == 64u);
+        assert(memcmp(g_usb_send_last_buf, want, 64) == 0);
+    }
+
+    /* Left alone: 81 xx replies, other USB modes, no USB device */
+    for (int c = 0; c < 3; ++c) {
+        reset_env();
+        g_usb_dev_table[0] = (c == 2) ? 0u : 1u;
+        g_usb_mode = (c == 1) ? 1u : 0u;
+        g_ep_dma_buf[1][0] = 0x30u;
+        memset(reply, 0x55, sizeof(reply));
+        reply[0] = (c == 0) ? 0x81u : 0x21u;
+        memcpy(want, reply, sizeof(want));
+        switch_reply_hook(0u, reply, 64u);
+        assert(g_usb_send_calls == 1);
+        assert(memcmp(g_usb_send_last_buf, want, 64) == 0);
+    }
+}
+
 int main(void) {
     test_dinput_pack_and_send();
     test_hotkey_hook();
@@ -593,6 +630,7 @@ int main(void) {
     test_link_event_hook();
     test_boot_mode_hook();
     test_usb_tx_fix();
+    test_switch_reply_hook();
     puts("PASS: all U2BT dongle C host tests passed.");
     return 0;
 }

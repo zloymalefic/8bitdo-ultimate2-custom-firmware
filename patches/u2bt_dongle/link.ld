@@ -1,6 +1,7 @@
 SECTIONS {
     .hook_dinput_out 0x1e02354 : { *(.hook_dinput_out) }
     .hook_usb_tx     0x1e02384 : { *(.hook_usb_tx) }
+    .hook_reply      0x1e05e9e : { *(.hook_reply) }
     .hook_pack       0x1e06ae6 : { *(.hook_pack) }
     .hook_send       0x1e06af0 : { *(.hook_send) }
     .hook_link_ev    0x1e0a3ec : { *(.hook_link_ev) }

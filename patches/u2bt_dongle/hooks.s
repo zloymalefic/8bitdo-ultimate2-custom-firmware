@@ -3,6 +3,9 @@
  * pi32v2 hook trampolines placed at exact stock call/entry addresses via link.ld.
  */
 
+.section .hook_reply, "ax"
+    call switch_reply_hook
+
 .section .hook_pack, "ax"
     call dinput_pack_hook
 

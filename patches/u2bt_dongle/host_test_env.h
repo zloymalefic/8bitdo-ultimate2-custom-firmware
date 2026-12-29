@@ -89,5 +89,6 @@ void dinput_out_hook(uint8_t *payload, uint32_t len);
 void link_event_hook(uint32_t ev);
 void boot_mode_hook(uint32_t arg);
 void fix_usb_g_intr_write(uint32_t id, uint32_t ep, const uint8_t *buf, uint32_t len);
+void switch_reply_hook(uint32_t usb_id, uint8_t *buf, uint32_t len);
 
 #endif

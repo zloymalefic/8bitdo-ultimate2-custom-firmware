@@ -63,6 +63,7 @@ PATCH_SECTIONS: list[tuple[str, int, int, int, str | None]] = [
     (".switch_timer", ADDR_SWITCH_TIMER_INSN, 2, 2, "412c"),
     (".hook_dinput_out", 0x1E02354, 4, 4, "ffea21fb"),
     (".hook_usb_tx", 0x1E02384, 4, 4, "7c04c4ff"),
+    (".hook_reply", 0x1E05E9E, 4, 4, "bfead2e2"),
     (".hook_pack", 0x1E06AE6, 4, 4, "bfeaacf6"),
     (".hook_send", 0x1E06AF0, 4, 4, "bfeaa9dc"),
     (".hook_link_ev", 0x1E0A3EC, 4, 4, "bfeabdb1"),

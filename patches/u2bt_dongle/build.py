@@ -24,6 +24,7 @@ import u2bt_repack as rp  # noqa: E402
 ELF_SECTIONS = [
     ".hook_dinput_out",
     ".hook_usb_tx",
+    ".hook_reply",
     ".hook_pack",
     ".hook_send",
     ".hook_link_ev",

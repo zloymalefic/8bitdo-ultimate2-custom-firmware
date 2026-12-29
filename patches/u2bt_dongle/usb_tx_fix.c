@@ -10,6 +10,8 @@
  *    Use Priority-6 Timer0 (*(0x6568), 2ms) + per-EP non-blocking backoff once an unpolled
  *    endpoint times out (~8-10ms in ISR), auto-clearing as soon as the host drains the FIFO.
  *
+ * Also holds switch_reply_hook(), which puts the current input state into Switch 0x21 replies.
+ *
  * Placed in verified-zero flash cave at 0x1e32400 (compiled with pi32v2 clang -Os).
  */
 
@@ -21,6 +23,9 @@
 #define usb_read_txcsr  ((uint32_t (*)(uint32_t))0x1e02358u)
 #define usb_write_txcsr ((void (*)(uint32_t, uint32_t))0x1e002cau)
 
+#define usb_send        ((void (*)(uint32_t, uint8_t *, uint32_t))0x1e02446u)
+
+#define USB_MODE        (*(volatile uint32_t *)(0x69b0u + 0x0ccu))
 #define EP_BUSY_MASK    (*(volatile uint32_t *)0x4c04u) /* boot-zeroed RAM (flash 0x1e32fa0) */
 #define T0_TICK_2MS     (*(volatile uint32_t *)0x6568u) /* Priority-6 Timer0 tick (0..499) */
 #define USB_DEV_TABLE   ((volatile uint32_t *)0x6afcu)
@@ -132,4 +137,23 @@ void fix_usb_g_intr_write(uint32_t id, uint32_t ep, const uint8_t *buf, uint32_t
             return;
         }
     }
+}
+
+/* Hooked at 0x1e05e9e (send of a queued reply in 0x1e05b38): stock builds 0x21 subcommand
+ * replies from templates with recorded battery, button and stick bytes. Hosts that read the
+ * input state from replies too (Linux hid-nintendo) then see released buttons and off-centre
+ * sticks for one report. Copy bytes 2..11 (battery, buttons, sticks) from the last packet
+ * sent on EP 1 IN, which is still in its buffer: a 0x30 report, or a reply filled in here.
+ * After anything else (81 xx, 0x3f, nothing yet) the template stays. */
+void switch_reply_hook(uint32_t usb_id, uint8_t *buf, uint32_t len)
+{
+    uint32_t dev = USB_DEV_TABLE[usb_id];
+    if (USB_MODE == 0u && buf[0] == 0x21u && dev != 0u) {
+        const volatile uint8_t *last = USB_DMA_PTR(USB_DEV_DMA_BUF(dev, 1u, 4u));
+        if (last[0] == 0x30u || last[0] == 0x21u) {
+            for (uint32_t i = 2u; i < 12u; ++i)
+                buf[i] = last[i];
+        }
+    }
+    usb_send(usb_id, buf, len);
 }
