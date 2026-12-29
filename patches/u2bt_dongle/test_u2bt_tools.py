@@ -138,6 +138,11 @@ def test_dist_patch_manifest_and_guards() -> None:
         blob = bytes.fromhex(sec["data_hex"])
         assert min_len <= len(blob) <= max_len
 
+    # 80 04 must go where stock sends unknown 80 xx commands: no reply is queued
+    jump = bytes.fromhex(next(s["data_hex"] for s in doc["sections"] if s["name"] == ".switch_80_04"))
+    target = up.ADDR_SWITCH_USB_CMD_TABLE + 2 * int.from_bytes(jump, "little")
+    assert target == up.ADDR_SWITCH_USB_CMD_DONE
+
     # Invalid PID / non-ASCII name must be rejected
     dummy_app = bytearray(up.EXPECTED_APP_SIZE)
     struct.pack_into("<H", dummy_app, up.app_off(up.ADDR_DINPUT_PID), up.STOCK_DINPUT_PID)

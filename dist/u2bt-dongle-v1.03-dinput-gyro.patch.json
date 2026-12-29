@@ -6,8 +6,8 @@
   "base_app_sha256": "217088cda39042866b468a2cec8d44d3e04e82aa073f0f0f142b40cd64face81",
   "default_pid": 24594,
   "default_product_name": "8BitDo U2BT Receiver",
-  "patched_app_sha256": "c5cb48f8b52ce057919563439d03ff483fbe190435afca42052af492fe800312",
-  "patched_dat_sha256": "11799e34f7f20a4fd28cdcbc7fe1d4a6475bf1bab3da0f347fae248bdaf6072d",
+  "patched_app_sha256": "2225635940709ed2be8b523069d283763eaaf884c8df0cc77289e93eba1c6aaa",
+  "patched_dat_sha256": "38f628d0869ff4c52943f44c5eb49d314c5d256238d5ec39de0d8d108741d3dc",
   "sections": [
     {
       "name": ".rdesc_len",
@@ -18,6 +18,11 @@
       "name": ".switch_timer",
       "flash_addr": 31459508,
       "data_hex": "4128"
+    },
+    {
+      "name": ".switch_80_04",
+      "flash_addr": 31464760,
+      "data_hex": "ed02"
     },
     {
       "name": ".hook_dinput_out",

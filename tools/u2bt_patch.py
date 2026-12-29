@@ -34,6 +34,8 @@ ADDR_DINPUT_PID = 0x1E11327
 ADDR_RDESC_LEN_INSN = 0x1E001DA
 ADDR_SWITCH_TIMER_INSN = 0x1E008B4     # Switch mode sys_hi_timer_add period: r1 = 12 -> r1 = 8
 ADDR_SWITCH_EP1_INTERVAL = 0x1E11496   # Switch Pro EP 1 IN (0x81) bInterval: 8 -> 4
+ADDR_SWITCH_USB_CMD_TABLE = 0x1E01D32  # Switch mode jump table for USB commands 80 01..80 04 (u16 halfword offsets)
+ADDR_SWITCH_USB_CMD_DONE = 0x1E0230C   # where stock ends up for 80 xx commands it does not know
 ADDR_DINPUT_RDESC = 0x1E11BCB
 ADDR_CAVE_DINPUT = 0x1E32000
 ADDR_CAVE_TX_FIX = 0x1E32400
@@ -61,6 +63,7 @@ RDESC_34B = bytes.fromhex(
 PATCH_SECTIONS: list[tuple[str, int, int, int, str | None]] = [
     (".rdesc_len", ADDR_RDESC_LEN_INSN, 2, 2, "6031"),
     (".switch_timer", ADDR_SWITCH_TIMER_INSN, 2, 2, "412c"),
+    (".switch_80_04", ADDR_SWITCH_USB_CMD_TABLE + 6, 2, 2, "5002"),
     (".hook_dinput_out", 0x1E02354, 4, 4, "ffea21fb"),
     (".hook_usb_tx", 0x1E02384, 4, 4, "7c04c4ff"),
     (".hook_pack", 0x1E06AE6, 4, 4, "bfeaacf6"),
