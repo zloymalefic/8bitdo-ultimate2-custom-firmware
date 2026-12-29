@@ -382,6 +382,25 @@ static void test_hotkey_hook(void) {
       }
     }
 
+    /* D-Input again while already in D-Input: a report packed before USB re-enumerates must not
+     * reset RAD_MODE, or the receiver would come back in Switch mode */
+    reset_env();
+    uint8_t wire[34] = {0};
+    g_usb_mode = 1u;
+    g_usb_ready = 1u;
+    g_act_mode = 1u;
+    g_rx_btn = 0x1008u;
+    for (uint32_t ms = 0; ms <= 2000u; ms += 10u) {
+        hotkey_hook(0x42u);
+        advance_ms(10u);
+    }
+    assert(g_nvm_save_calls == 1 && g_nvm_save_last == 1u);
+    dinput_pack_hook(g_rx_btn, 0u, 0u, &wire[1]);
+    assert(g_rad_mode == 1u);
+    g_usb_ready = 1u; /* re-enumerated */
+    dinput_pack_hook(g_rx_btn, 0u, 0u, &wire[1]);
+    assert(g_rad_mode == 0u);
+
     /* Undocumented / multi-button combos MUST NOT trigger a mode switch */
     const uint32_t invalid_combos[] = {
         0x2008u, /* SELECT + A */
