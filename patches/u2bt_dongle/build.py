@@ -161,6 +161,7 @@ def main() -> int:
         ".rdesc_len": bytes([0x60, 0x28]),  # r0 = 0x88 (136 B)
         ".switch_timer": bytes([0x41, 0x28]),  # r1 = 8 (8 ms / 125 Hz Switch 0x30 timer, stock 12 ms)
         ".switch_binterval": bytes([0x04]),  # Switch EP 1 IN bInterval = 4 (4 ms USB poll)
+        ".idle_wake_attr": bytes([0xA0]),  # Idle: bus powered + remote wakeup, so the PC may allow it to wake
         ".rdesc": up.RDESC_34B + bytes(145 - len(up.RDESC_34B)),
     }
     for sec in ELF_SECTIONS:

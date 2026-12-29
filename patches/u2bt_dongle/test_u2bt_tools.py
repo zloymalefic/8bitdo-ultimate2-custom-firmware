@@ -138,6 +138,10 @@ def test_dist_patch_manifest_and_guards() -> None:
         blob = bytes.fromhex(sec["data_hex"])
         assert min_len <= len(blob) <= max_len
 
+    # Idle mode must stay bus powered (0x80) and only gain the remote wakeup bit (0x20)
+    attr = next(s for s in doc["sections"] if s["name"] == ".idle_wake_attr")
+    assert bytes.fromhex(attr["data_hex"]) == bytes([0x80 | 0x20])
+
     # Invalid PID / non-ASCII name must be rejected
     dummy_app = bytearray(up.EXPECTED_APP_SIZE)
     struct.pack_into("<H", dummy_app, up.app_off(up.ADDR_DINPUT_PID), up.STOCK_DINPUT_PID)
