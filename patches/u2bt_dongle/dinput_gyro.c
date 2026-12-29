@@ -150,6 +150,9 @@ void hotkey_hook(uint32_t ev) {
                     nvm_save(mode);
                     SAV_MODE = mode;
                     uint32_t m = (mode == 6u) ? 0u : mode;
+                    /* Until USB re-enumerates, or dinput_pack_hook resets RAD_MODE too early
+                     * and SELECT+B in D-Input ends up in Switch mode */
+                    USB_READY = 0u;
                     ACT_MODE = m;
                     RAD_MODE = m;
                     TX_FLAGS |= 0x04u;
