@@ -46,26 +46,18 @@ In **XInput** mode, turn the controller off **before** the PC goes to sleep. The
 
 By default, Windows lets keyboards and mice wake the PC, but not controllers. You have to allow it once for each mode you use, and once for the receiver with the controller off. Windows remembers it.
 
-1. Connect the controller in the mode you want to allow.
-2. Open **Device Manager** and expand **Human Interface Devices**.
-3. Open **HID-compliant game controller**. If there are several, look for `VID_2DC8&PID_6012` (D-Input) or `VID_057E&PID_2009` (Switch) under **Details → Hardware Ids**.
-4. On the **Power Management** tab, tick **Allow this device to wake the computer**.
-5. Turn the controller off, wait 15 seconds and do the same for the device with `VID_2DC8&PID_3109`. Its name can be an odd one: on the tested PC Windows calls it a HID barcode device.
+Device Manager has no **Power Management** tab for the receiver, so this takes one command:
 
-To turn it off again, clear the same box.
+1. Turn the controller on in the mode you want to allow.
+2. Right-click **Start**, open **Terminal (Admin)** and run:
 
-<details>
-<summary>The same in Terminal</summary>
+   ```powershell
+   Get-CimInstance -Namespace root/wmi -ClassName MSPower_DeviceWakeEnable | Where-Object InstanceName -match 'VID_2DC8&PID_(6012|3109)|VID_057E&PID_2009' | Set-CimInstance -Property @{Enable=$true}
+   ```
 
-Open Terminal as administrator. This allows it for the mode the receiver is in right now:
+3. Repeat for the other modes you use. Then turn the controller off, wait 15 seconds and run it once more.
 
-```powershell
-Get-CimInstance -Namespace root/wmi -ClassName MSPower_DeviceWakeEnable | Where-Object InstanceName -match 'VID_2DC8&PID_(6012|3109)|VID_057E&PID_2009' | Set-CimInstance -Property @{Enable=$true}
-```
-
-`powercfg /devicequery wake_armed` lists the devices that can wake the PC.
-
-</details>
+The command only changes this one setting, and only for the receiver in its current mode. To turn waking off again, run it with `$false` instead of `$true`. `powercfg /devicequery wake_armed` lists the devices that can wake the PC.
 
 ## Flashing Instructions
 
